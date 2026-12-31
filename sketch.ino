@@ -443,6 +443,7 @@ VisibleLabel visibleLabels[MAX_LABELS];
 int visibleLabelCount = 0;
 int draggedLabel = -1, dragOffsetX = 0, dragOffsetY = 0;
 bool touchWasDown = false;
+bool dragMoved = false;
 unsigned long lastDragRedraw = 0;
 JsonDocument latestAircraftDoc;
 int findSavedLabel(const String &hex) {
@@ -824,24 +825,53 @@ bool getTouchPosition(int &x,int &y) {
   y=constrain((int)(touchAY*rx+touchBY*ry+touchCY),0,239); return true;
 }
 void handleLabelTouch() {
-  int tx,ty; bool down=getTouchPosition(tx,ty);
-  if(down && !touchWasDown) {
-    draggedLabel=-1;
-    for(int i=visibleLabelCount-1;i>=0;i--){VisibleLabel &v=visibleLabels[i];
-      if(tx>=v.x&&tx<=v.x+v.w&&ty>=v.y&&ty<=v.y+v.h){
-        draggedLabel=i;dragOffsetX=tx-v.x;dragOffsetY=ty-v.y;break;
+  int tx, ty;
+  bool down = getTouchPosition(tx, ty);
+
+  if (down && !touchWasDown) {
+    draggedLabel = -1;
+    dragMoved = false;
+    for (int i = visibleLabelCount - 1; i >= 0; i--) {
+      VisibleLabel &v = visibleLabels[i];
+      if (tx >= v.x && tx <= v.x + v.w &&
+          ty >= v.y && ty <= v.y + v.h) {
+        draggedLabel = i;
+        dragOffsetX = tx - v.x;
+        dragOffsetY = ty - v.y;
+        break;
       }
     }
   }
-  if(down&&draggedLabel>=0&&draggedLabel<visibleLabelCount&&millis()-lastDragRedraw>110) {
-    lastDragRedraw=millis(); VisibleLabel &v=visibleLabels[draggedLabel];
-    int nx=constrain(tx-dragOffsetX,MAP_LEFT+2,MAP_RIGHT-v.w-2);
-    int ny=constrain(ty-dragOffsetY,MAP_TOP+2,MAP_BOTTOM-v.h-2);
-    int si=findSavedLabel(v.hex);
-    if(si>=0){savedLabels[si].x=nx;savedLabels[si].y=ny;savedLabels[si].manual=true;drawAircraftData(latestAircraftDoc);}
+
+  // Update coordinates in memory only while the finger moves.
+  // The full radar is not repainted on every touch sample.
+  if (down && draggedLabel >= 0 && draggedLabel < visibleLabelCount) {
+    VisibleLabel &v = visibleLabels[draggedLabel];
+    int nx = constrain(tx - dragOffsetX, MAP_LEFT + 2, MAP_RIGHT - v.w - 2);
+    int ny = constrain(ty - dragOffsetY, MAP_TOP + 2, MAP_BOTTOM - v.h - 2);
+    if (nx != v.x || ny != v.y) {
+      v.x = nx;
+      v.y = ny;
+      int si = findSavedLabel(v.hex);
+      if (si >= 0) {
+        savedLabels[si].x = nx;
+        savedLabels[si].y = ny;
+        savedLabels[si].manual = true;
+        dragMoved = true;
+      }
+    }
   }
-  if(!down&&touchWasDown)draggedLabel=-1;
-  touchWasDown=down;
+
+  // Redraw once, when the user releases the label.
+  if (!down && touchWasDown) {
+    if (dragMoved && latestAircraftDoc["ac"].is<JsonArray>()) {
+      drawAircraftData(latestAircraftDoc);
+    }
+    draggedLabel = -1;
+    dragMoved = false;
+  }
+
+  touchWasDown = down;
 }
 
 // SETUP
@@ -900,5 +930,9 @@ void setup() {
 
 void loop() {
   handleLabelTouch();
-  if(millis()-lastUpdate>=REFRESH_INTERVAL){lastUpdate=millis();fetchAircraft();}
+  if(!touchWasDown && draggedLabel < 0 &&
+     millis()-lastUpdate>=REFRESH_INTERVAL){
+    lastUpdate=millis();
+    fetchAircraft();
+  }
 }
