@@ -7,13 +7,13 @@ TFT_eSPI tft = TFT_eSPI();
 
 #define BG          0x0000
 #define GREEN       0x07E0
-#define DARKGREEN   0x0200
-#define CYAN        0x5DDF
+#define DARKGREEN   0x0180
+#define CYAN        0x7BEF
 #define WHITE       0xFFFF
-#define GREY        0x7BEF
-#define ORANGE      0xFD20
-#define BLUE        0x021F
-#define GRID        0x10A2
+#define GREY        0x4208
+#define ORANGE      0xBDF7
+#define BLUE        0x0000
+#define GRID        0x1082
 #define LAND        0x3D7A
 
 // ==========================================
@@ -203,7 +203,7 @@ void drawCoastSegment(
           points[i + 1][1],
           x2, y2)) {
 
-      tft.drawLine(x1, y1, x2, y2, CYAN);
+      tft.drawLine(x1, y1, x2, y2, GREY);
     }
   }
 }
@@ -218,19 +218,7 @@ void drawCoastline() {
 }
 
 // ==========================================
-// LOUGH NEAGH
-// ==========================================
-
-void drawLoughNeagh() {
-
-  int x, y;
-
-  if (geoToScreen(54.62, -6.42, x, y)) {
-
-    tft.fillEllipse(x, y, 11, 8, BLUE);
-    tft.drawEllipse(x, y, 11, 8, CYAN);
-  }
-}
+// AIRPORTS
 
 // ==========================================
 // AIRPORTS
@@ -308,21 +296,20 @@ void drawAircraft(
   int rightX = x + 4 * sin(h - 2.4);
   int rightY = y - 4 * cos(h - 2.4);
 
-  // Aircraft outline
+  // Bright green aircraft target, with a short heading vector.
   tft.drawLine(tipX, tipY, leftX, leftY, GREEN);
   tft.drawLine(leftX, leftY, rightX, rightY, GREEN);
   tft.drawLine(rightX, rightY, tipX, tipY, GREEN);
-
-  // Avoid labels running off the map
-  int labelX = x + 7;
-
-  if (labelX > MAP_RIGHT - 43) {
-    labelX = x - 43;
-  }
-
-  tft.setTextColor(GREEN, BG);
-  tft.drawString(callsign, labelX, y - 5, 1);
+  tft.drawLine(
+    x, y,
+    x + 11 * sin(h),
+    y - 11 * cos(h),
+    GREEN
+  );
 }
+
+// ==========================================
+// MAP GRID
 
 // ==========================================
 // MAP GRID
@@ -372,85 +359,64 @@ void drawRadarBackground() {
 
   tft.fillScreen(BG);
 
-  // Header
-  tft.setTextColor(CYAN, BG);
+  // Compact monochrome ATC-style header.
+  tft.setTextColor(WHITE, BG);
   tft.drawString("SKYRADAR", 7, 7, 2);
 
   tft.setTextColor(GREEN, BG);
-  tft.drawString("SURVEILLANCE", 220, 10, 1);
+  tft.drawString("ADS-B  /  LIVE", 220, 10, 1);
 
-  tft.drawFastHLine(5, 27, 310, DARKGREEN);
+  tft.drawFastHLine(5, 27, 310, GREY);
 
-  // Map frame
   tft.drawRect(
     MAP_LEFT,
     MAP_TOP,
     MAP_RIGHT - MAP_LEFT,
     MAP_BOTTOM - MAP_TOP,
-    DARKGREEN
+    GREY
   );
 
-  // Geographic grid
   drawMapGrid();
-
-  // Coastline and geography
   drawCoastline();
-  drawLoughNeagh();
   drawGeographicalLabels();
-
-  // Airports
   drawAirports();
 
-  // EGAA centre marker
+  // EGAA reference point.
   int cx, cy;
-
   geoToScreen(RADAR_LAT, RADAR_LON, cx, cy);
 
-  tft.drawCircle(cx, cy, 5, ORANGE);
-  tft.drawFastHLine(cx - 8, cy, 16, ORANGE);
-  tft.drawFastVLine(cx, cy - 8, 16, ORANGE);
+  tft.drawCircle(cx, cy, 4, WHITE);
+  tft.drawFastHLine(cx - 7, cy, 14, WHITE);
+  tft.drawFastVLine(cx, cy - 7, 14, WHITE);
 
-  // North indicator
   tft.setTextColor(WHITE, BG);
   tft.drawString("N", MAP_RIGHT - 10, MAP_TOP + 4, 1);
 
-  // 25 km scale bar
+  // Map scale indicator.
   tft.drawFastHLine(
-    MAP_LEFT + 8,
-    MAP_BOTTOM - 9,
-    30,
-    WHITE
+    MAP_LEFT + 8, MAP_BOTTOM - 9, 30, GREY
   );
-
   tft.drawFastVLine(
-    MAP_LEFT + 8,
-    MAP_BOTTOM - 12,
-    6,
-    WHITE
+    MAP_LEFT + 8, MAP_BOTTOM - 12, 6, GREY
   );
-
   tft.drawFastVLine(
-    MAP_LEFT + 38,
-    MAP_BOTTOM - 12,
-    6,
-    WHITE
+    MAP_LEFT + 38, MAP_BOTTOM - 12, 6, GREY
   );
-
-  tft.setTextColor(WHITE, BG);
+  tft.setTextColor(GREY, BG);
   tft.drawString("25KM", MAP_LEFT + 43, MAP_BOTTOM - 14, 1);
 
-  // Information panel
-  tft.drawFastVLine(197, 34, 182, DARKGREEN);
+  // Traffic data panel.
+  tft.drawFastVLine(197, 34, 182, GREY);
 
-  tft.setTextColor(CYAN, BG);
+  tft.setTextColor(WHITE, BG);
   tft.drawString("TRAFFIC", 204, 40, 1);
 
   tft.setTextColor(GREY, BG);
   tft.drawString("AIRCRAFT", 204, 56, 1);
 
-  tft.drawFastHLine(203, 104, 111, DARKGREEN);
+  tft.drawFastHLine(203, 104, 111, GREY);
 
-  tft.setTextColor(CYAN, BG);
+  tft.setTextColor(WHITE, BG);
   tft.drawString("NEAREST", 204, 114, 1);
 }
 
@@ -466,16 +432,27 @@ void drawAircraftData(JsonDocument& doc) {
 
   drawRadarBackground();
 
-  // Traffic count
   tft.setTextColor(GREEN, BG);
   tft.drawNumber(aircraftCount, 204, 70, 4);
 
   float closestDistance = 9999;
-
   String closestCallsign = "NONE";
   String closestType = "---";
   String closestAltitude = "---";
   String closestSpeed = "---";
+
+  // Label positions are reserved as each aircraft is processed.
+  // If no clear position exists, omit that label rather than overlap it.
+  const int MAX_LABELS = 40;
+  int labelX[MAX_LABELS];
+  int labelY[MAX_LABELS];
+  int labelW[MAX_LABELS];
+  int labelH[MAX_LABELS];
+  int labelAnchorX[MAX_LABELS];
+  int labelAnchorY[MAX_LABELS];
+  String labelTop[MAX_LABELS];
+  String labelBottom[MAX_LABELS];
+  int labelCount = 0;
 
   for (JsonObject plane : aircraft) {
 
@@ -489,29 +466,131 @@ void drawAircraftData(JsonDocument& doc) {
 
     int x, y;
 
-    // Only plot aircraft inside the geographical map
     if (!geoToScreen(lat, lon, x, y)) {
       continue;
     }
 
     String callsign = plane["flight"] | "UNKNOWN";
     callsign.trim();
+    if (callsign.length() > 8) {
+      callsign = callsign.substring(0, 8);
+    }
 
     float heading = 0;
 
     if (plane["track"].is<float>() ||
         plane["track"].is<double>()) {
-
       heading = plane["track"].as<float>();
-
     } else if (plane["true_heading"].is<float>() ||
                plane["true_heading"].is<double>()) {
-
       heading = plane["true_heading"].as<float>();
     }
 
     drawAircraft(x, y, heading, callsign);
 
+    // Format altitude as hundreds of feet and groundspeed in knots.
+    String altitudeText = "---";
+    JsonVariant alt = plane["alt_baro"];
+
+    if (alt.is<const char*>()) {
+      String altString = alt.as<const char*>();
+      if (altString == "ground") {
+        altitudeText = "GND";
+      } else {
+        altitudeText = altString;
+      }
+    } else if (!alt.isNull()) {
+      int altitudeHundreds = alt.as<int>() / 100;
+      char altBuffer[5];
+      snprintf(altBuffer, sizeof(altBuffer), "%03d", altitudeHundreds);
+      altitudeText = String(altBuffer);
+    }
+
+    int speed = plane["gs"] | 0;
+    char dataBuffer[16];
+    snprintf(
+      dataBuffer,
+      sizeof(dataBuffer),
+      "%s %03d",
+      altitudeText.c_str(),
+      speed
+    );
+
+    String secondLine = String(dataBuffer);
+    String firstLine = callsign;
+
+    int textChars = max(firstLine.length(), secondLine.length());
+    int boxW = textChars * 6 + 3;
+    if (boxW > 60) boxW = 60;
+    const int boxH = 17;
+
+    // Candidate label locations around the target.
+    int candidates[8][2] = {
+      {x + 9,       y - boxH - 2},
+      {x + 9,       y + 3},
+      {x - boxW - 9,y - boxH - 2},
+      {x - boxW - 9,y + 3},
+      {x - boxW / 2,y - boxH - 10},
+      {x - boxW / 2,y + 10},
+      {x + 13,      y - boxH / 2},
+      {x - boxW - 13,y - boxH / 2}
+    };
+
+    int chosenX = -1;
+    int chosenY = -1;
+
+    for (int candidate = 0; candidate < 8; candidate++) {
+
+      int lx = candidates[candidate][0];
+      int ly = candidates[candidate][1];
+
+      // Keep complete labels inside the map frame.
+      if (lx < MAP_LEFT + 2 ||
+          ly < MAP_TOP + 2 ||
+          lx + boxW > MAP_RIGHT - 2 ||
+          ly + boxH > MAP_BOTTOM - 2) {
+        continue;
+      }
+
+      bool collision = false;
+
+      for (int j = 0; j < labelCount; j++) {
+
+        // Add a small gap between label rectangles.
+        bool overlaps =
+          lx < labelX[j] + labelW[j] + 3 &&
+          lx + boxW + 3 > labelX[j] &&
+          ly < labelY[j] + labelH[j] + 2 &&
+          ly + boxH + 2 > labelY[j];
+
+        if (overlaps) {
+          collision = true;
+          break;
+        }
+      }
+
+      if (!collision) {
+        chosenX = lx;
+        chosenY = ly;
+        break;
+      }
+    }
+
+    if (chosenX >= 0 && labelCount < MAX_LABELS) {
+
+      int index = labelCount++;
+
+      labelX[index] = chosenX;
+      labelY[index] = chosenY;
+      labelW[index] = boxW;
+      labelH[index] = boxH;
+      labelAnchorX[index] = x;
+      labelAnchorY[index] = y;
+      labelTop[index] = firstLine;
+      labelBottom[index] = secondLine;
+    }
+
+    // Nearest aircraft for the information panel.
     float distance = distanceNM(lat, lon);
 
     if (distance < closestDistance) {
@@ -520,28 +599,48 @@ void drawAircraftData(JsonDocument& doc) {
       closestCallsign = callsign;
       closestType = plane["t"] | "---";
 
-      JsonVariant alt = plane["alt_baro"];
-
       if (alt.is<const char*>()) {
-
         closestAltitude = alt.as<const char*>();
-
       } else if (!alt.isNull()) {
-
-        closestAltitude =
-          String(alt.as<int>()) + " FT";
-
+        closestAltitude = String(alt.as<int>()) + " FT";
       } else {
-
         closestAltitude = "---";
       }
 
-      closestSpeed =
-        String(plane["gs"] | 0.0, 0) + " KT";
+      closestSpeed = String(speed) + " KT";
     }
   }
 
-  // Nearest aircraft information
+  // Draw labels after all symbols so they remain legible.
+  for (int i = 0; i < labelCount; i++) {
+
+    int centreX = labelX[i] + labelW[i] / 2;
+    int centreY = labelY[i] + labelH[i] / 2;
+
+    // Fine leader line from target to label.
+    tft.drawLine(
+      labelAnchorX[i],
+      labelAnchorY[i],
+      centreX,
+      centreY,
+      DARKGREEN
+    );
+
+    // Black backing keeps text readable over map detail.
+    tft.fillRect(
+      labelX[i],
+      labelY[i],
+      labelW[i],
+      labelH[i],
+      BG
+    );
+
+    tft.setTextColor(GREEN, BG);
+    tft.drawString(labelTop[i], labelX[i], labelY[i], 1);
+    tft.drawString(labelBottom[i], labelX[i], labelY[i] + 8, 1);
+  }
+
+  // Nearest aircraft information.
   tft.setTextColor(WHITE, BG);
   tft.drawString(closestCallsign, 204, 132, 1);
 
@@ -551,18 +650,20 @@ void drawAircraftData(JsonDocument& doc) {
   tft.setTextColor(GREY, BG);
   tft.drawString("ALT", 204, 164, 1);
   tft.drawString(closestAltitude, 204, 176, 1);
-
   tft.drawString(closestSpeed, 204, 192, 1);
 
-  // Footer
+  // Footer.
   tft.fillRect(0, 225, 320, 15, BG);
 
   tft.setTextColor(GREEN, BG);
   tft.drawString("EGAA CENTRE", 7, 226, 1);
 
-  tft.setTextColor(CYAN, BG);
+  tft.setTextColor(WHITE, BG);
   tft.drawString("ADS-B LIVE", 244, 226, 1);
 }
+
+// ==========================================
+// API FETCH
 
 // ==========================================
 // API FETCH
