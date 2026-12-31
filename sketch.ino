@@ -735,7 +735,10 @@ void drawAircraftData(JsonDocument& doc) {
       selectedRegistration = String(plane["r"] | "---");
       selectedSquawk = String(plane["squawk"] | "----");
       selectedSpeed = String((int)(plane["gs"] | 0)) + " KT";
-      selectedHeading = String((int)(plane["track"] | plane["true_heading"] | 0)) + " DEG";
+      float selectedHdg = 0;
+      if (!plane["track"].isNull()) selectedHdg = plane["track"].as<float>();
+      else if (!plane["true_heading"].isNull()) selectedHdg = plane["true_heading"].as<float>();
+      selectedHeading = String((int)selectedHdg) + " DEG";
       JsonVariant av = plane["alt_baro"];
       selectedAltitude = av.is<const char*>() ? String(av.as<const char*>()) :
                          (av.isNull() ? String("---") : String(av.as<int>()) + " FT");
