@@ -182,10 +182,11 @@ const float COAST_5[][2] = {
 
 // ==========================================
 // DRAW COASTLINE SEGMENT
+// Arrays use [latitude][longitude] values.
 // ==========================================
 
 void drawCoastSegment(
-  const GeoPoint* points,
+  const float points[][2],
   int count
 ) {
 
@@ -194,12 +195,12 @@ void drawCoastSegment(
     int x1, y1, x2, y2;
 
     if (geoToScreen(
-          points[i].lat,
-          points[i].lon,
+          points[i][0],
+          points[i][1],
           x1, y1) &&
         geoToScreen(
-          points[i + 1].lat,
-          points[i + 1].lon,
+          points[i + 1][0],
+          points[i + 1][1],
           x2, y2)) {
 
       tft.drawLine(x1, y1, x2, y2, CYAN);
@@ -209,30 +210,11 @@ void drawCoastSegment(
 
 void drawCoastline() {
 
-  drawCoastSegment(
-    COAST_1,
-    sizeof(COAST_1) / sizeof(COAST_1[0])
-  );
-
-  drawCoastSegment(
-    COAST_2,
-    sizeof(COAST_2) / sizeof(COAST_2[0])
-  );
-
-  drawCoastSegment(
-    COAST_3,
-    sizeof(COAST_3) / sizeof(COAST_3[0])
-  );
-
-  drawCoastSegment(
-    COAST_4,
-    sizeof(COAST_4) / sizeof(COAST_4[0])
-  );
-
-  drawCoastSegment(
-    COAST_5,
-    sizeof(COAST_5) / sizeof(COAST_5[0])
-  );
+  drawCoastSegment(COAST_1, sizeof(COAST_1) / sizeof(COAST_1[0]));
+  drawCoastSegment(COAST_2, sizeof(COAST_2) / sizeof(COAST_2[0]));
+  drawCoastSegment(COAST_3, sizeof(COAST_3) / sizeof(COAST_3[0]));
+  drawCoastSegment(COAST_4, sizeof(COAST_4) / sizeof(COAST_4[0]));
+  drawCoastSegment(COAST_5, sizeof(COAST_5) / sizeof(COAST_5[0]));
 }
 
 // ==========================================
