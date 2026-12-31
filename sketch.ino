@@ -1,9 +1,20 @@
+#include <SPI.h>
+#include <XPT2046_Touchscreen.h>
 // ==========================================
 // SKYRADAR - GENERAL ATC RADAR
 // EGAA CENTRED GEOGRAPHICAL DISPLAY
 // ==========================================
 
 TFT_eSPI tft = TFT_eSPI();
+
+// CYD 2.8-inch resistive touch: dedicated HSPI bus (SquachWatch default).
+#define TOUCH_CS 33
+#define TOUCH_IRQ 36
+#define TOUCH_SCK 25
+#define TOUCH_MISO 39
+#define TOUCH_MOSI 32
+SPIClass touchSPI(HSPI);
+XPT2046_Touchscreen touch(TOUCH_CS, TOUCH_IRQ);
 
 #define BG          0x0000
 #define GREEN       0x07E0
@@ -819,6 +830,10 @@ void setup() {
   tft.setRotation(1);
   tft.fillScreen(BG);
 
+  touchSPI.begin(TOUCH_SCK, TOUCH_MISO, TOUCH_MOSI, TOUCH_CS);
+  touch.begin(touchSPI);
+  touch.setRotation(0);
+
   // Touch diagnostic is printed from loop() while calibration is investigated.
 
   tft.setTextColor(CYAN, BG);
@@ -861,17 +876,12 @@ void loop() {
   if (millis() - lastTouchPrint >= 250) {
     lastTouchPrint = millis();
 
-    uint16_t tx = 0, ty = 0;
-    uint16_t pressure = tft.getTouchRawZ();
-
-    Serial.printf("Pressure: %u", pressure);
-
-    if (pressure > 350) {
-      tft.getTouchRaw(&tx, &ty);
-      Serial.printf(" | X: %u | Y: %u", tx, ty);
+    if (touch.tirqTouched() && touch.touched()) {
+      TS_Point p = touch.getPoint();
+      Serial.printf("Touch detected: X=%d Y=%d Z=%d\\n", p.x, p.y, p.z);
+    } else {
+      Serial.println("Touch: released");
     }
-
-    Serial.println();
   }
 
   if (millis() - lastUpdate >= REFRESH_INTERVAL) {
