@@ -431,6 +431,29 @@ void drawRadarBackground() {
   tft.drawString("NEAREST", 204, 114, 1);
 }
 
+
+// ==========================================
+// TOUCH-DRAG LABEL STATE
+// ==========================================
+const int MAX_LABELS = 40;
+struct SavedLabel { String hex; int x, y; bool manual; };
+struct VisibleLabel { String hex; int x, y, w, h; int anchorX, anchorY; };
+SavedLabel savedLabels[MAX_LABELS];
+VisibleLabel visibleLabels[MAX_LABELS];
+int visibleLabelCount = 0;
+int draggedLabel = -1, dragOffsetX = 0, dragOffsetY = 0;
+bool touchWasDown = false;
+unsigned long lastDragRedraw = 0;
+JsonDocument latestAircraftDoc;
+int findSavedLabel(const String &hex) {
+  if (!hex.length()) return -1;
+  for (int i=0;i<MAX_LABELS;i++) if (savedLabels[i].hex == hex) return i;
+  for (int i=0;i<MAX_LABELS;i++) if (!savedLabels[i].hex.length()) {
+    savedLabels[i].hex=hex; savedLabels[i].manual=false; return i;
+  }
+  return -1;
+}
+
 // ==========================================
 // DRAW AIRCRAFT DATA
 // ==========================================
@@ -454,7 +477,6 @@ void drawAircraftData(JsonDocument& doc) {
   // Compact three-line labels:
   // callsign / altitude-hundreds + groundspeed / aircraft type.
   // Label rectangles are collision-tested before drawing.
-  const int MAX_LABELS = 40;
   int labelX[MAX_LABELS];
   int labelY[MAX_LABELS];
   int labelW[MAX_LABELS];
@@ -466,6 +488,7 @@ void drawAircraftData(JsonDocument& doc) {
   String line2[MAX_LABELS];
   String line3[MAX_LABELS];
   int labelCount = 0;
+  visibleLabelCount = 0;
 
   for (JsonObject plane : aircraft) {
 
@@ -481,6 +504,7 @@ void drawAircraftData(JsonDocument& doc) {
       continue;
     }
 
+    String hex = plane["hex"] | "";
     String callsign = plane["flight"] | "UNKNOWN";
     callsign.trim();
     if (callsign.length() > 8) {
@@ -598,6 +622,12 @@ void drawAircraftData(JsonDocument& doc) {
       }
     }
 
+    int savedIndex = findSavedLabel(hex);
+    if (savedIndex >= 0 && savedLabels[savedIndex].manual) {
+      chosenX = constrain(savedLabels[savedIndex].x, MAP_LEFT + 2, MAP_RIGHT - boxW - 2);
+      chosenY = constrain(savedLabels[savedIndex].y, MAP_TOP + 2, MAP_BOTTOM - boxH - 2);
+    }
+
     if (chosenX >= 0 && labelCount < MAX_LABELS) {
       int i = labelCount++;
 
@@ -611,6 +641,11 @@ void drawAircraftData(JsonDocument& doc) {
       line1[i] = a;
       line2[i] = b;
       line3[i] = d;
+      if (visibleLabelCount < MAX_LABELS) {
+        VisibleLabel &v = visibleLabels[visibleLabelCount++];
+        v.hex=hex; v.x=chosenX; v.y=chosenY; v.w=boxW; v.h=boxH;
+        v.anchorX=x; v.anchorY=y;
+      }
     }
 
     // Nearest aircraft summary.
@@ -714,7 +749,9 @@ void fetchAircraft() {
 
     if (!error && doc["ac"].is<JsonArray>()) {
 
-      drawAircraftData(doc);
+      latestAircraftDoc.clear();
+      latestAircraftDoc.set(doc);
+      drawAircraftData(latestAircraftDoc);
 
       statusText = "LIVE";
 
@@ -744,76 +781,69 @@ void fetchAircraft() {
 struct TouchSample { float rx; float ry; };
 TouchSample touchCorners[3];
 bool touchCalibrated = false;
-float touchAX, touchBX, touchCX, touchAY, touchBY, touchCY;
-
-bool readRawTouch(uint16_t &rx, uint16_t &ry) {
-  if (tft.getTouchRawZ() < 350) return false;
-  tft.getTouchRaw(&rx, &ry);
-  return true;
+float touchAX,touchBX,touchCX,touchAY,touchBY,touchCY;
+bool readRawTouch(uint16_t &rx,uint16_t &ry) {
+  if (!touch.tirqTouched() || !touch.touched()) return false;
+  TS_Point p=touch.getPoint(); rx=p.x; ry=p.y; return true;
 }
 void waitForTouchRelease() {
-  uint16_t rx, ry;
-  while (readRawTouch(rx, ry)) delay(10);
-  delay(180);
+  uint16_t rx,ry; while(readRawTouch(rx,ry)) delay(10); delay(160);
 }
 void runTouchCalibration() {
   const int px[3]={24,296,24}, py[3]={42,42,216};
-  tft.fillScreen(BG);
-  tft.setTextColor(WHITE,BG);
+  tft.fillScreen(BG); tft.setTextColor(WHITE,BG);
   tft.drawCentreString("TOUCH CALIBRATION",160,8,2);
-  tft.setTextColor(CYAN,BG);
-  tft.drawCentreString("Tap each target accurately",160,30,1);
+  tft.setTextColor(CYAN,BG); tft.drawCentreString("Tap each target",160,30,1);
   for(int i=0;i<3;i++) {
-    tft.fillCircle(px[i],py[i],9,GREY);
-    tft.drawCircle(px[i],py[i],12,GREEN);
-    tft.setTextColor(WHITE,BG);
-    tft.drawCentreString(String(i+1),px[i],py[i]-4,1);
-    uint32_t sx=0,sy=0; int samples=0; uint16_t rx=0,ry=0;
-    while(!readRawTouch(rx,ry)) delay(10);
-    delay(80);
-    for(int j=0;j<8;j++) {
-      if(readRawTouch(rx,ry)){sx+=rx;sy+=ry;samples++;}
-      delay(12);
-    }
-    if(samples==0){sx=rx;sy=ry;samples=1;}
-    touchCorners[i].rx=(float)sx/samples;
-    touchCorners[i].ry=(float)sy/samples;
-    tft.fillCircle(px[i],py[i],9,GREEN);
-    waitForTouchRelease();
+    tft.fillCircle(px[i],py[i],9,GREY); tft.drawCircle(px[i],py[i],12,GREEN);
+    tft.setTextColor(WHITE,BG); tft.drawCentreString(String(i+1),px[i],py[i]-4,1);
+    uint32_t sx=0,sy=0; int n=0; uint16_t rx=0,ry=0;
+    while(!readRawTouch(rx,ry)) delay(10); delay(80);
+    for(int j=0;j<10;j++){if(readRawTouch(rx,ry)){sx+=rx;sy+=ry;n++;}delay(12);}
+    if(!n){sx=rx;sy=ry;n=1;}
+    touchCorners[i].rx=(float)sx/n; touchCorners[i].ry=(float)sy/n;
+    tft.fillCircle(px[i],py[i],9,GREEN); waitForTouchRelease();
   }
   float x1=touchCorners[0].rx,y1=touchCorners[0].ry;
   float x2=touchCorners[1].rx,y2=touchCorners[1].ry;
   float x3=touchCorners[2].rx,y3=touchCorners[2].ry;
   float det=x1*(y2-y3)+x2*(y3-y1)+x3*(y1-y2);
-  if(fabs(det)<100.0f) {
-    touchCalibrated=false;
-    tft.fillScreen(BG); tft.setTextColor(ORANGE,BG);
-    tft.drawCentreString("TOUCH CALIBRATION FAILED",160,100,2);
-    tft.drawCentreString("Check TOUCH_CS = 33",160,125,1);
-    delay(2500); return;
-  }
-  float sx1=px[0],sx2=px[1],sx3=px[2];
-  float sy1=py[0],sy2=py[1],sy3=py[2];
+  if(fabs(det)<100.0f){touchCalibrated=false;tft.fillScreen(BG);tft.setTextColor(ORANGE,BG);tft.drawCentreString("CALIBRATION FAILED",160,100,2);delay(2000);return;}
+  float sx1=px[0],sx2=px[1],sx3=px[2],sy1=py[0],sy2=py[1],sy3=py[2];
   touchAX=(sx1*(y2-y3)+sx2*(y3-y1)+sx3*(y1-y2))/det;
   touchBX=(sx1*(x3-x2)+sx2*(x1-x3)+sx3*(x2-x1))/det;
   touchCX=(sx1*(x2*y3-x3*y2)+sx2*(x3*y1-x1*y3)+sx3*(x1*y2-x2*y1))/det;
   touchAY=(sy1*(y2-y3)+sy2*(y3-y1)+sy3*(y1-y2))/det;
   touchBY=(sy1*(x3-x2)+sy2*(x1-x3)+sy3*(x2-x1))/det;
   touchCY=(sy1*(x2*y3-x3*y2)+sy2*(x3*y1-x1*y3)+sy3*(x1*y2-x2*y1))/det;
-  touchCalibrated=true;
-  tft.fillScreen(BG); tft.setTextColor(GREEN,BG);
-  tft.drawCentreString("TOUCH CALIBRATED",160,95,2);
-  tft.setTextColor(WHITE,BG);
-  tft.drawCentreString("Starting radar...",160,125,1);
-  delay(900);
+  touchCalibrated=true; tft.fillScreen(BG); tft.setTextColor(GREEN,BG);
+  tft.drawCentreString("TOUCH READY",160,100,2); delay(700);
 }
 bool getTouchPosition(int &x,int &y) {
-  if(!touchCalibrated) return false;
-  uint16_t rx,ry;
-  if(!readRawTouch(rx,ry)) return false;
+  if(!touchCalibrated)return false; uint16_t rx,ry;
+  if(!readRawTouch(rx,ry))return false;
   x=constrain((int)(touchAX*rx+touchBX*ry+touchCX),0,319);
-  y=constrain((int)(touchAY*rx+touchBY*ry+touchCY),0,239);
-  return true;
+  y=constrain((int)(touchAY*rx+touchBY*ry+touchCY),0,239); return true;
+}
+void handleLabelTouch() {
+  int tx,ty; bool down=getTouchPosition(tx,ty);
+  if(down && !touchWasDown) {
+    draggedLabel=-1;
+    for(int i=visibleLabelCount-1;i>=0;i--){VisibleLabel &v=visibleLabels[i];
+      if(tx>=v.x&&tx<=v.x+v.w&&ty>=v.y&&ty<=v.y+v.h){
+        draggedLabel=i;dragOffsetX=tx-v.x;dragOffsetY=ty-v.y;break;
+      }
+    }
+  }
+  if(down&&draggedLabel>=0&&draggedLabel<visibleLabelCount&&millis()-lastDragRedraw>110) {
+    lastDragRedraw=millis(); VisibleLabel &v=visibleLabels[draggedLabel];
+    int nx=constrain(tx-dragOffsetX,MAP_LEFT+2,MAP_RIGHT-v.w-2);
+    int ny=constrain(ty-dragOffsetY,MAP_TOP+2,MAP_BOTTOM-v.h-2);
+    int si=findSavedLabel(v.hex);
+    if(si>=0){savedLabels[si].x=nx;savedLabels[si].y=ny;savedLabels[si].manual=true;drawAircraftData(latestAircraftDoc);}
+  }
+  if(!down&&touchWasDown)draggedLabel=-1;
+  touchWasDown=down;
 }
 
 // SETUP
@@ -834,7 +864,7 @@ void setup() {
   touch.begin(touchSPI);
   touch.setRotation(0);
 
-  // Touch diagnostic is printed from loop() while calibration is investigated.
+  runTouchCalibration();
 
   tft.setTextColor(CYAN, BG);
   tft.drawCentreString(
@@ -871,21 +901,6 @@ void setup() {
 // ==========================================
 
 void loop() {
-  static unsigned long lastTouchPrint = 0;
-
-  if (millis() - lastTouchPrint >= 250) {
-    lastTouchPrint = millis();
-
-    if (touch.tirqTouched() && touch.touched()) {
-      TS_Point p = touch.getPoint();
-      Serial.printf("Touch detected: X=%d Y=%d Z=%d\\n", p.x, p.y, p.z);
-    } else {
-      Serial.println("Touch: released");
-    }
-  }
-
-  if (millis() - lastUpdate >= REFRESH_INTERVAL) {
-    lastUpdate = millis();
-    fetchAircraft();
-  }
+  handleLabelTouch();
+  if(millis()-lastUpdate>=REFRESH_INTERVAL){lastUpdate=millis();fetchAircraft();}
 }
