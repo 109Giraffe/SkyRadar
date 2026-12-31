@@ -12,7 +12,6 @@ TFT_eSPI tft = TFT_eSPI();
 #define WHITE       0xFFFF
 #define GREY        0x4208
 #define ORANGE      0xBDF7
-#define YELLOW      0xFFE0
 #define BLUE        0x0000
 #define GRID        0x1082
 #define LAND        0x3D7A
@@ -533,7 +532,7 @@ void drawAircraftData(JsonDocument& doc) {
     // yellow for ground/low-level targets, white if altitude unknown.
     uint16_t textColour = GREEN;
     if (onGround || (altitudeFeet >= 0 && altitudeFeet < 10000)) {
-      textColour = YELLOW;
+      textColour = 0xFFE0; // TFT yellow
     } else if (altitudeFeet >= 30000) {
       textColour = CYAN;
     } else if (altitudeFeet < 0) {
