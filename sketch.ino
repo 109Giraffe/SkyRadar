@@ -742,15 +742,13 @@ void fetchAircraft() {
 
     String payload = http.getString();
 
-    JsonDocument doc;
+    latestAircraftDoc.clear();
 
     DeserializationError error =
-      deserializeJson(doc, payload);
+      deserializeJson(latestAircraftDoc, payload);
 
-    if (!error && doc["ac"].is<JsonArray>()) {
+    if (!error && latestAircraftDoc["ac"].is<JsonArray>()) {
 
-      latestAircraftDoc.clear();
-      latestAircraftDoc.set(doc);
       drawAircraftData(latestAircraftDoc);
 
       statusText = "LIVE";
