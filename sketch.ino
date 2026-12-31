@@ -729,6 +729,82 @@ void fetchAircraft() {
 }
 
 // ==========================================
+
+struct TouchSample { float rx; float ry; };
+TouchSample touchCorners[3];
+bool touchCalibrated = false;
+float touchAX, touchBX, touchCX, touchAY, touchBY, touchCY;
+
+bool readRawTouch(uint16_t &rx, uint16_t &ry) {
+  if (tft.getTouchRawZ() < 350) return false;
+  tft.getTouchRaw(&rx, &ry);
+  return true;
+}
+void waitForTouchRelease() {
+  uint16_t rx, ry;
+  while (readRawTouch(rx, ry)) delay(10);
+  delay(180);
+}
+void runTouchCalibration() {
+  const int px[3]={24,296,24}, py[3]={42,42,216};
+  tft.fillScreen(BG);
+  tft.setTextColor(WHITE,BG);
+  tft.drawCentreString("TOUCH CALIBRATION",160,8,2);
+  tft.setTextColor(CYAN,BG);
+  tft.drawCentreString("Tap each target accurately",160,30,1);
+  for(int i=0;i<3;i++) {
+    tft.fillCircle(px[i],py[i],9,GREY);
+    tft.drawCircle(px[i],py[i],12,GREEN);
+    tft.setTextColor(WHITE,BG);
+    tft.drawCentreString(String(i+1),px[i],py[i]-4,1);
+    uint32_t sx=0,sy=0; int samples=0; uint16_t rx=0,ry=0;
+    while(!readRawTouch(rx,ry)) delay(10);
+    delay(80);
+    for(int j=0;j<8;j++) {
+      if(readRawTouch(rx,ry)){sx+=rx;sy+=ry;samples++;}
+      delay(12);
+    }
+    if(samples==0){sx=rx;sy=ry;samples=1;}
+    touchCorners[i].rx=(float)sx/samples;
+    touchCorners[i].ry=(float)sy/samples;
+    tft.fillCircle(px[i],py[i],9,GREEN);
+    waitForTouchRelease();
+  }
+  float x1=touchCorners[0].rx,y1=touchCorners[0].ry;
+  float x2=touchCorners[1].rx,y2=touchCorners[1].ry;
+  float x3=touchCorners[2].rx,y3=touchCorners[2].ry;
+  float det=x1*(y2-y3)+x2*(y3-y1)+x3*(y1-y2);
+  if(fabs(det)<100.0f) {
+    touchCalibrated=false;
+    tft.fillScreen(BG); tft.setTextColor(ORANGE,BG);
+    tft.drawCentreString("TOUCH CALIBRATION FAILED",160,100,2);
+    tft.drawCentreString("Check TOUCH_CS = 33",160,125,1);
+    delay(2500); return;
+  }
+  float sx1=px[0],sx2=px[1],sx3=px[2];
+  float sy1=py[0],sy2=py[1],sy3=py[2];
+  touchAX=(sx1*(y2-y3)+sx2*(y3-y1)+sx3*(y1-y2))/det;
+  touchBX=(sx1*(x3-x2)+sx2*(x1-x3)+sx3*(x2-x1))/det;
+  touchCX=(sx1*(x2*y3-x3*y2)+sx2*(x3*y1-x1*y3)+sx3*(x1*y2-x2*y1))/det;
+  touchAY=(sy1*(y2-y3)+sy2*(y3-y1)+sy3*(y1-y2))/det;
+  touchBY=(sy1*(x3-x2)+sy2*(x1-x3)+sy3*(x2-x1))/det;
+  touchCY=(sy1*(x2*y3-x3*y2)+sy2*(x3*y1-x1*y3)+sy3*(x1*y2-x2*y1))/det;
+  touchCalibrated=true;
+  tft.fillScreen(BG); tft.setTextColor(GREEN,BG);
+  tft.drawCentreString("TOUCH CALIBRATED",160,95,2);
+  tft.setTextColor(WHITE,BG);
+  tft.drawCentreString("Starting radar...",160,125,1);
+  delay(900);
+}
+bool getTouchPosition(int &x,int &y) {
+  if(!touchCalibrated) return false;
+  uint16_t rx,ry;
+  if(!readRawTouch(rx,ry)) return false;
+  x=constrain((int)(touchAX*rx+touchBX*ry+touchCX),0,319);
+  y=constrain((int)(touchAY*rx+touchBY*ry+touchCY),0,239);
+  return true;
+}
+
 // SETUP
 // ==========================================
 
@@ -742,6 +818,8 @@ void setup() {
   tft.init();
   tft.setRotation(1);
   tft.fillScreen(BG);
+
+  runTouchCalibration();
 
   tft.setTextColor(CYAN, BG);
   tft.drawCentreString(
