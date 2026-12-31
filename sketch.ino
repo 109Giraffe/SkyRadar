@@ -388,14 +388,30 @@ void drawRadarBackground() {
   );
 
   drawMapGrid();
+
+  // Restrained radar range rings and bearing ticks around EGAA.
+  int cx, cy;
+  geoToScreen(RADAR_LAT, RADAR_LON, cx, cy);
+  const uint16_t RING = 0x0861;
+  tft.drawCircle(cx, cy, 24, RING);
+  tft.drawCircle(cx, cy, 48, RING);
+  tft.drawCircle(cx, cy, 72, RING);
+  tft.drawFastHLine(cx - 80, cy, 160, RING);
+  tft.drawFastVLine(cx, cy - 80, 160, RING);
+  for (int a = 0; a < 360; a += 30) {
+    float rad = a * PI / 180.0f;
+    int x1 = cx + 78 * sin(rad);
+    int y1 = cy - 78 * cos(rad);
+    int x2 = cx + 82 * sin(rad);
+    int y2 = cy - 82 * cos(rad);
+    tft.drawLine(x1, y1, x2, y2, GREY);
+  }
+
   drawCoastline();
   drawGeographicalLabels();
   drawAirports();
 
   // EGAA reference point.
-  int cx, cy;
-  geoToScreen(RADAR_LAT, RADAR_LON, cx, cy);
-
   tft.drawCircle(cx, cy, 4, WHITE);
   tft.drawFastHLine(cx - 7, cy, 14, WHITE);
   tft.drawFastVLine(cx, cy - 7, 14, WHITE);
@@ -419,16 +435,9 @@ void drawRadarBackground() {
   // Traffic data panel.
   tft.drawFastVLine(197, 34, 182, GREY);
 
-  tft.setTextColor(WHITE, BG);
+  tft.setTextColor(GREEN, BG);
   tft.drawString("TRAFFIC", 204, 40, 1);
-
-  tft.setTextColor(GREY, BG);
-  tft.drawString("AIRCRAFT", 204, 56, 1);
-
-  tft.drawFastHLine(203, 104, 111, GREY);
-
-  tft.setTextColor(WHITE, BG);
-  tft.drawString("NEAREST", 204, 114, 1);
+  tft.drawFastHLine(203, 52, 111, GREY);
 }
 
 
@@ -446,6 +455,20 @@ bool touchWasDown = false;
 bool dragMoved = false;
 unsigned long lastDragRedraw = 0;
 JsonDocument latestAircraftDoc;
+String selectedHex = "";
+String selectedCallsign = "";
+String selectedType = "";
+String selectedAltitude = "";
+String selectedSpeed = "";
+String selectedHeading = "";
+String selectedRegistration = "";
+String selectedSquawk = "";
+struct VisibleTarget { String hex; int x, y; };
+VisibleTarget visibleTargets[MAX_LABELS];
+int visibleTargetCount = 0;
+int touchStartX = 0, touchStartY = 0;
+bool touchStartedOnLabel = false;
+
 int findSavedLabel(const String &hex) {
   if (!hex.length()) return -1;
   for (int i=0;i<MAX_LABELS;i++) if (savedLabels[i].hex == hex) return i;
@@ -490,6 +513,7 @@ void drawAircraftData(JsonDocument& doc) {
   String line3[MAX_LABELS];
   int labelCount = 0;
   visibleLabelCount = 0;
+  visibleTargetCount = 0;
 
   for (JsonObject plane : aircraft) {
 
@@ -521,6 +545,9 @@ void drawAircraftData(JsonDocument& doc) {
     }
 
     drawAircraft(x, y, heading, callsign);
+    if (visibleTargetCount < MAX_LABELS) {
+      visibleTargets[visibleTargetCount++] = {hex, x, y};
+    }
 
     JsonVariant alt = plane["alt_baro"];
     int altitudeFeet = -1;
@@ -694,17 +721,54 @@ void drawAircraftData(JsonDocument& doc) {
     tft.drawString(line3[i], labelX[i], labelY[i] + 16, 1);
   }
 
-  // Nearest aircraft panel.
-  tft.setTextColor(WHITE, BG);
-  tft.drawString(closestCallsign, 204, 132, 1);
+  // Selected aircraft details in the traffic panel.
+  tft.fillRect(201, 54, 116, 148, BG);
+  if (selectedHex.length()) {
+    bool found = false;
+    for (JsonObject plane : aircraft) {
+      String hex = plane["hex"] | "";
+      if (hex != selectedHex) continue;
+      found = true;
+      selectedCallsign = String(plane["flight"] | "NO CALL");
+      selectedCallsign.trim();
+      selectedType = String(plane["t"] | "---");
+      selectedRegistration = String(plane["r"] | "---");
+      selectedSquawk = String(plane["squawk"] | "----");
+      selectedSpeed = String((int)(plane["gs"] | 0)) + " KT";
+      selectedHeading = String((int)(plane["track"] | plane["true_heading"] | 0)) + " DEG";
+      JsonVariant av = plane["alt_baro"];
+      selectedAltitude = av.is<const char*>() ? String(av.as<const char*>()) :
+                         (av.isNull() ? String("---") : String(av.as<int>()) + " FT");
+      break;
+    }
+    if (!found) selectedHex = "";
+  }
 
-  tft.setTextColor(GREEN, BG);
-  tft.drawString(closestType, 204, 147, 1);
-
-  tft.setTextColor(GREY, BG);
-  tft.drawString("ALT", 204, 164, 1);
-  tft.drawString(closestAltitude, 204, 176, 1);
-  tft.drawString(closestSpeed, 204, 192, 1);
+  if (selectedHex.length()) {
+    tft.setTextColor(CYAN, BG);
+    tft.drawString("SELECTED", 204, 58, 1);
+    tft.setTextColor(WHITE, BG);
+    tft.drawString(selectedCallsign.substring(0, 10), 204, 70, 1);
+    tft.setTextColor(GREEN, BG);
+    tft.drawString(selectedType.substring(0, 8), 204, 83, 1);
+    tft.setTextColor(GREY, BG);
+    tft.drawString("ALT " + selectedAltitude, 204, 98, 1);
+    tft.drawString("SPD " + selectedSpeed, 204, 111, 1);
+    tft.drawString("HDG " + selectedHeading, 204, 124, 1);
+    tft.drawString("REG " + selectedRegistration, 204, 137, 1);
+    tft.drawString("SQK " + selectedSquawk, 204, 150, 1);
+    tft.drawString("HEX " + selectedHex, 204, 163, 1);
+    tft.setTextColor(CYAN, BG);
+    tft.drawString("TAP TARGET TO CLEAR", 204, 188, 1);
+  } else {
+    tft.setTextColor(GREY, BG);
+    tft.drawString("AIRCRAFT", 204, 60, 1);
+    tft.setTextColor(GREEN, BG);
+    tft.drawNumber(aircraftCount, 204, 76, 4);
+    tft.setTextColor(GREY, BG);
+    tft.drawString("Tap a target", 204, 100, 1);
+    tft.drawString("for details", 204, 112, 1);
+  }
 
   tft.fillRect(0, 225, 320, 15, BG);
   tft.setTextColor(GREEN, BG);
@@ -825,24 +889,72 @@ bool getTouchPosition(int &x,int &y) {
   y=constrain((int)(touchAY*rx+touchBY*ry+touchCY),0,239); return true;
 }
 void handleLabelTouch() {
-  int tx,ty; bool down=getTouchPosition(tx,ty);
-  if(down && !touchWasDown) {
-    draggedLabel=-1;
-    for(int i=visibleLabelCount-1;i>=0;i--){VisibleLabel &v=visibleLabels[i];
-      if(tx>=v.x&&tx<=v.x+v.w&&ty>=v.y&&ty<=v.y+v.h){
-        draggedLabel=i;dragOffsetX=tx-v.x;dragOffsetY=ty-v.y;break;
+  int tx, ty;
+  bool down = getTouchPosition(tx, ty);
+
+  if (down && !touchWasDown) {
+    touchStartX = tx;
+    touchStartY = ty;
+    draggedLabel = -1;
+    touchStartedOnLabel = false;
+    dragMoved = false;
+
+    for (int i = visibleLabelCount - 1; i >= 0; i--) {
+      VisibleLabel &v = visibleLabels[i];
+      if (tx >= v.x && tx <= v.x + v.w && ty >= v.y && ty <= v.y + v.h) {
+        draggedLabel = i;
+        touchStartedOnLabel = true;
+        dragOffsetX = tx - v.x;
+        dragOffsetY = ty - v.y;
+        break;
       }
     }
   }
-  if(down&&draggedLabel>=0&&draggedLabel<visibleLabelCount&&millis()-lastDragRedraw>110) {
-    lastDragRedraw=millis(); VisibleLabel &v=visibleLabels[draggedLabel];
-    int nx=constrain(tx-dragOffsetX,MAP_LEFT+2,MAP_RIGHT-v.w-2);
-    int ny=constrain(ty-dragOffsetY,MAP_TOP+2,MAP_BOTTOM-v.h-2);
-    int si=findSavedLabel(v.hex);
-    if(si>=0){savedLabels[si].x=nx;savedLabels[si].y=ny;savedLabels[si].manual=true;drawAircraftData(latestAircraftDoc);}
+
+  if (down && draggedLabel >= 0 && draggedLabel < visibleLabelCount) {
+    VisibleLabel &v = visibleLabels[draggedLabel];
+    if (abs(tx - touchStartX) > 4 || abs(ty - touchStartY) > 4) dragMoved = true;
+    if (dragMoved && millis() - lastDragRedraw > 110) {
+      lastDragRedraw = millis();
+      int nx = constrain(tx - dragOffsetX, MAP_LEFT + 2, MAP_RIGHT - v.w - 2);
+      int ny = constrain(ty - dragOffsetY, MAP_TOP + 2, MAP_BOTTOM - v.h - 2);
+      int si = findSavedLabel(v.hex);
+      if (si >= 0) {
+        savedLabels[si].x = nx;
+        savedLabels[si].y = ny;
+        savedLabels[si].manual = true;
+        drawAircraftData(latestAircraftDoc);
+      }
+    }
   }
-  if(!down&&touchWasDown)draggedLabel=-1;
-  touchWasDown=down;
+
+  if (!down && touchWasDown) {
+    if (!touchStartedOnLabel) {
+      // Tap an aircraft symbol to select it; tap the selected symbol again to clear.
+      int best = -1, bestD2 = 13 * 13;
+      for (int i = 0; i < visibleTargetCount; i++) {
+        int dx = touchStartX - visibleTargets[i].x;
+        int dy = touchStartY - visibleTargets[i].y;
+        int d2 = dx * dx + dy * dy;
+        if (d2 < bestD2) { bestD2 = d2; best = i; }
+      }
+      if (best >= 0) {
+        String hitHex = visibleTargets[best].hex;
+        selectedHex = (selectedHex == hitHex) ? "" : hitHex;
+        drawAircraftData(latestAircraftDoc);
+      }
+    } else if (!dragMoved) {
+      // A short tap on a label selects its associated aircraft.
+      if (draggedLabel >= 0 && draggedLabel < visibleLabelCount) {
+        selectedHex = visibleLabels[draggedLabel].hex;
+        drawAircraftData(latestAircraftDoc);
+      }
+    }
+    draggedLabel = -1;
+    dragMoved = false;
+    touchStartedOnLabel = false;
+  }
+  touchWasDown = down;
 }
 
 // SETUP
