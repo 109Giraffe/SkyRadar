@@ -819,7 +819,7 @@ void setup() {
   tft.setRotation(1);
   tft.fillScreen(BG);
 
-  runTouchCalibration();
+  // Touch diagnostic is printed from loop() while calibration is investigated.
 
   tft.setTextColor(CYAN, BG);
   tft.drawCentreString(
@@ -856,11 +856,26 @@ void setup() {
 // ==========================================
 
 void loop() {
+  static unsigned long lastTouchPrint = 0;
+
+  if (millis() - lastTouchPrint >= 250) {
+    lastTouchPrint = millis();
+
+    uint16_t tx = 0, ty = 0;
+    uint16_t pressure = tft.getTouchRawZ();
+
+    Serial.printf("Pressure: %u", pressure);
+
+    if (pressure > 350) {
+      tft.getTouchRaw(&tx, &ty);
+      Serial.printf(" | X: %u | Y: %u", tx, ty);
+    }
+
+    Serial.println();
+  }
 
   if (millis() - lastUpdate >= REFRESH_INTERVAL) {
-
     lastUpdate = millis();
-
     fetchAircraft();
   }
 }
