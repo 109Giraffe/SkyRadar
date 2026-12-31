@@ -427,7 +427,6 @@ void drawRadarBackground() {
 void drawAircraftData(JsonDocument& doc) {
 
   JsonArray aircraft = doc["ac"].as<JsonArray>();
-
   aircraftCount = aircraft.size();
 
   drawRadarBackground();
@@ -441,23 +440,25 @@ void drawAircraftData(JsonDocument& doc) {
   String closestAltitude = "---";
   String closestSpeed = "---";
 
-  // Label positions are reserved as each aircraft is processed.
-  // If no clear position exists, omit that label rather than overlap it.
+  // Compact three-line labels:
+  // callsign / altitude-hundreds + groundspeed / aircraft type.
+  // Label rectangles are collision-tested before drawing.
   const int MAX_LABELS = 40;
   int labelX[MAX_LABELS];
   int labelY[MAX_LABELS];
   int labelW[MAX_LABELS];
   int labelH[MAX_LABELS];
-  int labelAnchorX[MAX_LABELS];
-  int labelAnchorY[MAX_LABELS];
-  String labelTop[MAX_LABELS];
-  String labelBottom[MAX_LABELS];
+  int anchorX[MAX_LABELS];
+  int anchorY[MAX_LABELS];
+  uint16_t labelColour[MAX_LABELS];
+  String line1[MAX_LABELS];
+  String line2[MAX_LABELS];
+  String line3[MAX_LABELS];
   int labelCount = 0;
 
   for (JsonObject plane : aircraft) {
 
-    if (plane["lat"].isNull() ||
-        plane["lon"].isNull()) {
+    if (plane["lat"].isNull() || plane["lon"].isNull()) {
       continue;
     }
 
@@ -465,7 +466,6 @@ void drawAircraftData(JsonDocument& doc) {
     double lon = plane["lon"].as<double>();
 
     int x, y;
-
     if (!geoToScreen(lat, lon, x, y)) {
       continue;
     }
@@ -477,9 +477,7 @@ void drawAircraftData(JsonDocument& doc) {
     }
 
     float heading = 0;
-
-    if (plane["track"].is<float>() ||
-        plane["track"].is<double>()) {
+    if (plane["track"].is<float>() || plane["track"].is<double>()) {
       heading = plane["track"].as<float>();
     } else if (plane["true_heading"].is<float>() ||
                plane["true_heading"].is<double>()) {
@@ -488,51 +486,68 @@ void drawAircraftData(JsonDocument& doc) {
 
     drawAircraft(x, y, heading, callsign);
 
-    // Format altitude as hundreds of feet and groundspeed in knots.
-    String altitudeText = "---";
     JsonVariant alt = plane["alt_baro"];
+    int altitudeFeet = -1;
+    bool onGround = false;
 
     if (alt.is<const char*>()) {
       String altString = alt.as<const char*>();
-      if (altString == "ground") {
-        altitudeText = "GND";
-      } else {
-        altitudeText = altString;
-      }
+      onGround = (altString == "ground");
     } else if (!alt.isNull()) {
-      int altitudeHundreds = alt.as<int>() / 100;
+      altitudeFeet = alt.as<int>();
+    }
+
+    String altitudeHundreds = "---";
+    if (onGround) {
+      altitudeHundreds = "GND";
+    } else if (altitudeFeet >= 0) {
       char altBuffer[5];
-      snprintf(altBuffer, sizeof(altBuffer), "%03d", altitudeHundreds);
-      altitudeText = String(altBuffer);
+      snprintf(altBuffer, sizeof(altBuffer), "%03d",
+               altitudeFeet / 100);
+      altitudeHundreds = String(altBuffer);
     }
 
     int speed = plane["gs"] | 0;
-    char dataBuffer[16];
-    snprintf(
-      dataBuffer,
-      sizeof(dataBuffer),
-      "%s %03d",
-      altitudeText.c_str(),
-      speed
-    );
+    if (speed > 999) speed = 999;
 
-    String secondLine = String(dataBuffer);
-    String firstLine = callsign;
+    char dataBuffer[12];
+    snprintf(dataBuffer, sizeof(dataBuffer), "%s/%03d",
+             altitudeHundreds.c_str(), speed);
 
-    int textChars = max(firstLine.length(), secondLine.length());
-    int boxW = textChars * 6 + 3;
-    if (boxW > 60) boxW = 60;
-    const int boxH = 17;
+    String type = plane["t"] | "---";
+    if (type.length() > 4) type = type.substring(0, 4);
 
-    // Candidate label locations around the target.
+    String a = callsign;
+    String b = String(dataBuffer);
+    String d = type;
+
+    // All three lines are deliberately short enough for the map.
+    int longest = max((int)a.length(),
+                  max((int)b.length(), (int)d.length()));
+    int boxW = longest * 6 + 4;
+    const int boxH = 25;
+
+    // Label colours inspired by the reference radar:
+    // green for normal traffic, cyan for high-level traffic,
+    // yellow for ground/low-level targets, white if altitude unknown.
+    uint16_t textColour = GREEN;
+    if (onGround || (altitudeFeet >= 0 && altitudeFeet < 10000)) {
+      textColour = YELLOW;
+    } else if (altitudeFeet >= 30000) {
+      textColour = CYAN;
+    } else if (altitudeFeet < 0) {
+      textColour = WHITE;
+    }
+
+    // Try several positions around the target.
     int candidates[8][2] = {
-      {x + 9,       y - boxH - 2},
-      {x + 9,       y + 3},
-      {x - boxW - 9,y - boxH - 2},
-      {x - boxW - 9,y + 3},
-      {x - boxW / 2,y - boxH - 10},
-      {x - boxW / 2,y + 10},
-      {x + 13,      y - boxH / 2},
+      {x + 9,        y - boxH - 3},
+      {x + 9,        y + 4},
+      {x - boxW - 9, y - boxH - 3},
+      {x - boxW - 9, y + 4},
+      {x - boxW / 2, y - boxH - 11},
+      {x - boxW / 2, y + 11},
+      {x + 13,       y - boxH / 2},
       {x - boxW - 13,y - boxH / 2}
     };
 
@@ -544,9 +559,7 @@ void drawAircraftData(JsonDocument& doc) {
       int lx = candidates[candidate][0];
       int ly = candidates[candidate][1];
 
-      // Keep complete labels inside the map frame.
-      if (lx < MAP_LEFT + 2 ||
-          ly < MAP_TOP + 2 ||
+      if (lx < MAP_LEFT + 2 || ly < MAP_TOP + 2 ||
           lx + boxW > MAP_RIGHT - 2 ||
           ly + boxH > MAP_BOTTOM - 2) {
         continue;
@@ -555,13 +568,11 @@ void drawAircraftData(JsonDocument& doc) {
       bool collision = false;
 
       for (int j = 0; j < labelCount; j++) {
-
-        // Add a small gap between label rectangles.
         bool overlaps =
           lx < labelX[j] + labelW[j] + 3 &&
           lx + boxW + 3 > labelX[j] &&
-          ly < labelY[j] + labelH[j] + 2 &&
-          ly + boxH + 2 > labelY[j];
+          ly < labelY[j] + labelH[j] + 3 &&
+          ly + boxH + 3 > labelY[j];
 
         if (overlaps) {
           collision = true;
@@ -577,22 +588,22 @@ void drawAircraftData(JsonDocument& doc) {
     }
 
     if (chosenX >= 0 && labelCount < MAX_LABELS) {
+      int i = labelCount++;
 
-      int index = labelCount++;
-
-      labelX[index] = chosenX;
-      labelY[index] = chosenY;
-      labelW[index] = boxW;
-      labelH[index] = boxH;
-      labelAnchorX[index] = x;
-      labelAnchorY[index] = y;
-      labelTop[index] = firstLine;
-      labelBottom[index] = secondLine;
+      labelX[i] = chosenX;
+      labelY[i] = chosenY;
+      labelW[i] = boxW;
+      labelH[i] = boxH;
+      anchorX[i] = x;
+      anchorY[i] = y;
+      labelColour[i] = textColour;
+      line1[i] = a;
+      line2[i] = b;
+      line3[i] = d;
     }
 
-    // Nearest aircraft for the information panel.
+    // Nearest aircraft summary.
     float distance = distanceNM(lat, lon);
-
     if (distance < closestDistance) {
 
       closestDistance = distance;
@@ -611,36 +622,32 @@ void drawAircraftData(JsonDocument& doc) {
     }
   }
 
-  // Draw labels after all symbols so they remain legible.
+  // Draw labels after plotting all aircraft symbols.
   for (int i = 0; i < labelCount; i++) {
 
     int centreX = labelX[i] + labelW[i] / 2;
     int centreY = labelY[i] + labelH[i] / 2;
 
-    // Fine leader line from target to label.
     tft.drawLine(
-      labelAnchorX[i],
-      labelAnchorY[i],
-      centreX,
-      centreY,
-      DARKGREEN
+      anchorX[i], anchorY[i],
+      centreX, centreY,
+      GREY
     );
 
-    // Black backing keeps text readable over map detail.
+    // Small dark backing for readability.
     tft.fillRect(
-      labelX[i],
-      labelY[i],
-      labelW[i],
-      labelH[i],
+      labelX[i], labelY[i],
+      labelW[i], labelH[i],
       BG
     );
 
-    tft.setTextColor(GREEN, BG);
-    tft.drawString(labelTop[i], labelX[i], labelY[i], 1);
-    tft.drawString(labelBottom[i], labelX[i], labelY[i] + 8, 1);
+    tft.setTextColor(labelColour[i], BG);
+    tft.drawString(line1[i], labelX[i], labelY[i], 1);
+    tft.drawString(line2[i], labelX[i], labelY[i] + 8, 1);
+    tft.drawString(line3[i], labelX[i], labelY[i] + 16, 1);
   }
 
-  // Nearest aircraft information.
+  // Nearest aircraft panel.
   tft.setTextColor(WHITE, BG);
   tft.drawString(closestCallsign, 204, 132, 1);
 
@@ -652,9 +659,7 @@ void drawAircraftData(JsonDocument& doc) {
   tft.drawString(closestAltitude, 204, 176, 1);
   tft.drawString(closestSpeed, 204, 192, 1);
 
-  // Footer.
   tft.fillRect(0, 225, 320, 15, BG);
-
   tft.setTextColor(GREEN, BG);
   tft.drawString("EGAA CENTRE", 7, 226, 1);
 
@@ -662,6 +667,7 @@ void drawAircraftData(JsonDocument& doc) {
   tft.drawString("ADS-B LIVE", 244, 226, 1);
 }
 
+// ==========================================
 // ==========================================
 // API FETCH
 
